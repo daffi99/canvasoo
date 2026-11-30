@@ -1,4 +1,8 @@
 export const CANVAS_SIZE = 2000
+export const DEFAULT_CANVAS_WIDTH = 2000
+export const DEFAULT_CANVAS_HEIGHT = 2000
+export const MIN_CANVAS_SIZE = 100
+export const MAX_CANVAS_SIZE = 8000
 
 export interface Layer {
   id: string

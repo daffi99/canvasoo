@@ -2,16 +2,19 @@
 
 import type React from "react"
 import { useEffect, useRef } from "react"
-import { CANVAS_SIZE } from "@/lib/editor-types"
 
 interface CanvasRulerProps {
   scale: number
+  canvasWidth: number
+  canvasHeight: number
   onStartDragGuideline: (type: "horizontal" | "vertical", e: React.PointerEvent) => void
 }
 
 export const RULER_THICKNESS = 24
 
-export function CanvasRuler({ scale, onStartDragGuideline }: CanvasRulerProps) {
+const MAX_RULER_BACKING_PX = 16000
+
+export function CanvasRuler({ scale, canvasWidth, canvasHeight, onStartDragGuideline }: CanvasRulerProps) {
   const topRulerRef = useRef<HTMLCanvasElement>(null)
   const leftRulerRef = useRef<HTMLCanvasElement>(null)
 
@@ -22,13 +25,14 @@ export function CanvasRuler({ scale, onStartDragGuideline }: CanvasRulerProps) {
     const ctx = canvas.getContext("2d")
     if (!ctx) return
 
-    const width = Math.round(CANVAS_SIZE * scale)
+    const width = Math.max(1, Math.round(canvasWidth * scale))
     const height = RULER_THICKNESS
     const dpr = window.devicePixelRatio || 1
+    const effectiveDpr = Math.min(dpr, MAX_RULER_BACKING_PX / width)
 
-    canvas.width = width * dpr
-    canvas.height = height * dpr
-    ctx.scale(dpr, dpr)
+    canvas.width = Math.max(1, Math.round(width * effectiveDpr))
+    canvas.height = Math.max(1, Math.round(height * effectiveDpr))
+    ctx.setTransform(effectiveDpr, 0, 0, effectiveDpr, 0, 0)
 
     // Clear background
     ctx.fillStyle = "#f8fafc"
@@ -49,12 +53,13 @@ export function CanvasRuler({ scale, onStartDragGuideline }: CanvasRulerProps) {
     ctx.textBaseline = "top"
 
     let majorStep = 100
-    if (scale < 0.25) majorStep = 500
+    if (scale < 0.15) majorStep = 1000
+    else if (scale < 0.25) majorStep = 500
     else if (scale < 0.45) majorStep = 200
 
     const minorStep = majorStep / 5
 
-    for (let pos = 0; pos <= CANVAS_SIZE; pos += minorStep) {
+    for (let pos = 0; pos <= canvasWidth; pos += minorStep) {
       const x = pos * scale
       if (x > width) break
 
@@ -71,7 +76,7 @@ export function CanvasRuler({ scale, onStartDragGuideline }: CanvasRulerProps) {
         ctx.fillText(pos.toString(), x + 4, 2)
       }
     }
-  }, [scale])
+  }, [scale, canvasWidth])
 
   // Draw Left Ruler
   useEffect(() => {
@@ -81,12 +86,13 @@ export function CanvasRuler({ scale, onStartDragGuideline }: CanvasRulerProps) {
     if (!ctx) return
 
     const width = RULER_THICKNESS
-    const height = Math.round(CANVAS_SIZE * scale)
+    const height = Math.max(1, Math.round(canvasHeight * scale))
     const dpr = window.devicePixelRatio || 1
+    const effectiveDpr = Math.min(dpr, MAX_RULER_BACKING_PX / height)
 
-    canvas.width = width * dpr
-    canvas.height = height * dpr
-    ctx.scale(dpr, dpr)
+    canvas.width = Math.max(1, Math.round(width * effectiveDpr))
+    canvas.height = Math.max(1, Math.round(height * effectiveDpr))
+    ctx.setTransform(effectiveDpr, 0, 0, effectiveDpr, 0, 0)
 
     // Clear background
     ctx.fillStyle = "#f8fafc"
@@ -105,12 +111,13 @@ export function CanvasRuler({ scale, onStartDragGuideline }: CanvasRulerProps) {
     ctx.font = "9px sans-serif"
 
     let majorStep = 100
-    if (scale < 0.25) majorStep = 500
+    if (scale < 0.15) majorStep = 1000
+    else if (scale < 0.25) majorStep = 500
     else if (scale < 0.45) majorStep = 200
 
     const minorStep = majorStep / 5
 
-    for (let pos = 0; pos <= CANVAS_SIZE; pos += minorStep) {
+    for (let pos = 0; pos <= canvasHeight; pos += minorStep) {
       const y = pos * scale
       if (y > height) break
 
@@ -132,7 +139,7 @@ export function CanvasRuler({ scale, onStartDragGuideline }: CanvasRulerProps) {
         ctx.restore()
       }
     }
-  }, [scale])
+  }, [scale, canvasHeight])
 
   return (
     <>
@@ -150,7 +157,7 @@ export function CanvasRuler({ scale, onStartDragGuideline }: CanvasRulerProps) {
         className="absolute top-0 z-20 cursor-ns-resize select-none overflow-hidden"
         style={{
           left: RULER_THICKNESS,
-          width: CANVAS_SIZE * scale,
+          width: canvasWidth * scale,
           height: RULER_THICKNESS,
         }}
         onPointerDown={(e) => onStartDragGuideline("horizontal", e)}
@@ -158,7 +165,7 @@ export function CanvasRuler({ scale, onStartDragGuideline }: CanvasRulerProps) {
       >
         <canvas
           ref={topRulerRef}
-          style={{ width: CANVAS_SIZE * scale, height: RULER_THICKNESS }}
+          style={{ width: canvasWidth * scale, height: RULER_THICKNESS }}
         />
       </div>
 
@@ -168,14 +175,14 @@ export function CanvasRuler({ scale, onStartDragGuideline }: CanvasRulerProps) {
         style={{
           top: RULER_THICKNESS,
           width: RULER_THICKNESS,
-          height: CANVAS_SIZE * scale,
+          height: canvasHeight * scale,
         }}
         onPointerDown={(e) => onStartDragGuideline("vertical", e)}
         title="Click & drag right to create vertical guideline"
       >
         <canvas
           ref={leftRulerRef}
-          style={{ width: RULER_THICKNESS, height: CANVAS_SIZE * scale }}
+          style={{ width: RULER_THICKNESS, height: canvasHeight * scale }}
         />
       </div>
     </>

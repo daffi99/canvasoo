@@ -2,16 +2,28 @@
 
 import type React from "react"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ClipboardPaste, Maximize, Minus, Plus, Trash2, Upload, Undo2, Redo2, MousePointer, Square, Scissors, Columns2, Rows2, Download, Palette, ImageIcon, FileText, Layers, Type, RotateCw, RotateCcw, Copy, Droplets, Crop, ClipboardCopy, Check } from "lucide-react"
-import { CANVAS_SIZE, type Layer, createId } from "@/lib/editor-types"
+import { ClipboardPaste, Maximize, Minus, Plus, Trash2, Upload, Undo2, Redo2, MousePointer, Square, Scissors, Columns2, Rows2, Download, Palette, ImageIcon, FileText, Layers, Type, RotateCw, RotateCcw, Copy, Droplets, Crop, ClipboardCopy, Check, Scaling, ChevronDown, ArrowLeftRight } from "lucide-react"
+import { DEFAULT_CANVAS_HEIGHT, DEFAULT_CANVAS_WIDTH, MAX_CANVAS_SIZE, MIN_CANVAS_SIZE, type Layer, createId } from "@/lib/editor-types"
 import { CanvasLayer } from "@/components/canvas-layer"
 import { CanvasRuler } from "@/components/canvas-ruler"
 import { LayersPanel } from "@/components/layers-panel"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
-const MIN_SCALE = 0.1
+const MIN_SCALE = 0.05
 const MAX_SCALE = 2
+
+const CANVAS_SIZE_PRESETS = [
+  { label: "Default Square", width: 2000, height: 2000 },
+  { label: "16:9 Full HD", width: 1920, height: 1080 },
+  { label: "9:16 Portrait", width: 1080, height: 1920 },
+  { label: "1:1 Social", width: 1080, height: 1080 },
+  { label: "4:5 Feed", width: 1080, height: 1350 },
+  { label: "2K QHD", width: 2560, height: 1440 },
+  { label: "Wide Board", width: 3000, height: 2000 },
+  { label: "4K UHD", width: 3840, height: 2160 },
+  { label: "XL Square", width: 4000, height: 4000 },
+] as const
 
 function createBorderRectangleDataURL(width: number, height: number, color: string, borderWidth: number): string {
   if (typeof window === "undefined") return ""
@@ -79,9 +91,16 @@ export function CanvasEditor({
   const [scale, setScale] = useState(0.55)
   const [isDragOver, setIsDragOver] = useState(false)
   const [guides, setGuides] = useState<{ x: number[]; y: number[] }>({ x: [], y: [] })
-  const [aspectRatio, setAspectRatio] = useState<"16:9" | "9:16">("16:9")
-  const exportWidth = aspectRatio === "16:9" ? 1920 : 1080
-  const exportHeight = aspectRatio === "16:9" ? 1080 : 1920
+  const [canvasWidth, setCanvasWidth] = useState(DEFAULT_CANVAS_WIDTH)
+  const [canvasHeight, setCanvasHeight] = useState(DEFAULT_CANVAS_HEIGHT)
+  const [isCanvasSizeOpen, setIsCanvasSizeOpen] = useState(false)
+  const [draftWidth, setDraftWidth] = useState(String(DEFAULT_CANVAS_WIDTH))
+  const [draftHeight, setDraftHeight] = useState(String(DEFAULT_CANVAS_HEIGHT))
+  const canvasSizePopoverRef = useRef<HTMLDivElement>(null)
+
+  const [exportMode, setExportMode] = useState<"16:9" | "9:16" | "canvas">("16:9")
+  const exportWidth = exportMode === "canvas" ? canvasWidth : exportMode === "16:9" ? 1920 : 1080
+  const exportHeight = exportMode === "canvas" ? canvasHeight : exportMode === "16:9" ? 1080 : 1920
 
   const [userGuidelines, setUserGuidelines] = useState<Array<{ id: string; type: "horizontal" | "vertical"; position: number }>>([
     { id: "init-v-frame", type: "vertical", position: 1920 },
@@ -91,19 +110,58 @@ export function CanvasEditor({
   const [bgColor, setBgColor] = useState("#ffffff")
   const [isLayersCollapsed, setIsLayersCollapsed] = useState(false)
 
-  const handleToggleAspectRatio = useCallback((ratio: "16:9" | "9:16") => {
-    setAspectRatio(ratio)
-    const newW = ratio === "16:9" ? 1920 : 1080
-    const newH = ratio === "16:9" ? 1080 : 1920
-    setUserGuidelines((prev) => {
-      const filtered = prev.filter((g) => g.id !== "init-v-frame" && g.id !== "init-h-frame" && g.id !== "init-v-1920" && g.id !== "init-h-1080")
-      return [
-        ...filtered,
-        { id: "init-v-frame", type: "vertical", position: newW },
-        { id: "init-h-frame", type: "horizontal", position: newH },
-      ]
-    })
-  }, [])
+  useEffect(() => {
+    if (!isCanvasSizeOpen) return
+    function handleOutsideClick(e: MouseEvent) {
+      if (canvasSizePopoverRef.current && !canvasSizePopoverRef.current.contains(e.target as Node)) {
+        setIsCanvasSizeOpen(false)
+      }
+    }
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === "Escape") setIsCanvasSizeOpen(false)
+    }
+    document.addEventListener("mousedown", handleOutsideClick)
+    window.addEventListener("keydown", handleEscape)
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick)
+      window.removeEventListener("keydown", handleEscape)
+    }
+  }, [isCanvasSizeOpen])
+
+  const handleToggleExportMode = useCallback(
+    (mode: "16:9" | "9:16" | "canvas") => {
+      setExportMode(mode)
+      if (mode === "canvas") {
+        setUserGuidelines((prev) =>
+          prev.filter(
+            (g) => g.id !== "init-v-frame" && g.id !== "init-h-frame" && g.id !== "init-v-1920" && g.id !== "init-h-1080"
+          )
+        )
+        return
+      }
+      const newW = mode === "16:9" ? 1920 : 1080
+      const newH = mode === "16:9" ? 1080 : 1920
+      const nextCanvasW = Math.max(canvasWidth, newW)
+      const nextCanvasH = Math.max(canvasHeight, newH)
+      if (nextCanvasW !== canvasWidth) setCanvasWidth(nextCanvasW)
+      if (nextCanvasH !== canvasHeight) setCanvasHeight(nextCanvasH)
+
+      setUserGuidelines((prev) => {
+        const filtered = prev.filter(
+          (g) => g.id !== "init-v-frame" && g.id !== "init-h-frame" && g.id !== "init-v-1920" && g.id !== "init-h-1080"
+        )
+        const nextGuides = [...filtered]
+        if (newW < nextCanvasW) {
+          nextGuides.push({ id: "init-v-frame", type: "vertical", position: newW })
+        }
+        if (newH < nextCanvasH) {
+          nextGuides.push({ id: "init-h-frame", type: "horizontal", position: newH })
+        }
+        return nextGuides
+      })
+    },
+    [canvasWidth, canvasHeight],
+  )
 
   const addTextLayer = useCallback((x?: number, y?: number) => {
     const offset = (cascadeRef.current % 6) * 30
@@ -144,6 +202,34 @@ export function CanvasEditor({
       setToastMessage(null)
     }, 2500)
   }, [])
+
+  const applyCanvasSize = useCallback(
+    (rawW: number, rawH: number) => {
+      const w = Math.max(MIN_CANVAS_SIZE, Math.min(MAX_CANVAS_SIZE, Math.round(rawW) || DEFAULT_CANVAS_WIDTH))
+      const h = Math.max(MIN_CANVAS_SIZE, Math.min(MAX_CANVAS_SIZE, Math.round(rawH) || DEFAULT_CANVAS_HEIGHT))
+      setCanvasWidth(w)
+      setCanvasHeight(h)
+      setDraftWidth(String(w))
+      setDraftHeight(String(h))
+      setExportMode("canvas")
+      setUserGuidelines((prev) =>
+        prev.filter((g) => {
+          if (
+            g.id === "init-v-frame" ||
+            g.id === "init-h-frame" ||
+            g.id === "init-v-1920" ||
+            g.id === "init-h-1080"
+          ) {
+            return false
+          }
+          return g.type === "vertical" ? g.position <= w : g.position <= h
+        })
+      )
+      setIsCanvasSizeOpen(false)
+      showToast(`Canvas size: ${w} × ${h}px`)
+    },
+    [showToast],
+  )
 
   const handleExportArea = useCallback(
     (area?: { x: number; y: number; width: number; height: number; filenamePrefix?: string; copyToClipboard?: boolean }) => {
@@ -384,53 +470,63 @@ export function CanvasEditor({
       const canvasEl = canvasRef.current
       if (!canvasEl) return
       const rect = canvasEl.getBoundingClientRect()
+      const maxDim = type === "horizontal" ? canvasHeight : canvasWidth
 
-      let initialPos = 0
-      if (type === "horizontal") {
-        initialPos = Math.round((e.clientY - rect.top) / scale)
-      } else {
-        initialPos = Math.round((e.clientX - rect.left) / scale)
-      }
+      let latestPos =
+        type === "horizontal"
+          ? Math.round((e.clientY - rect.top) / scale)
+          : Math.round((e.clientX - rect.left) / scale)
 
-      const clampedInitialPos = Math.max(0, Math.min(CANVAS_SIZE, initialPos))
       const newId = createId()
-      const newGuideline = {
-        id: newId,
-        type,
-        position: clampedInitialPos,
-      }
+      let isInserted = false
 
-      setUserGuidelines((prev) => [...prev, newGuideline])
-      setDraggingGuidelineId(newId)
+      if (latestPos >= 0 && latestPos <= maxDim) {
+        isInserted = true
+        setUserGuidelines((prev) => [...prev, { id: newId, type, position: latestPos }])
+        setDraggingGuidelineId(newId)
+      }
 
       const handlePointerMove = (moveEvent: PointerEvent) => {
-        let currentPos = 0
-        if (type === "horizontal") {
-          currentPos = Math.round((moveEvent.clientY - rect.top) / scale)
-        } else {
-          currentPos = Math.round((moveEvent.clientX - rect.left) / scale)
-        }
+        const currentRect = canvasEl.getBoundingClientRect()
+        latestPos =
+          type === "horizontal"
+            ? Math.round((moveEvent.clientY - currentRect.top) / scale)
+            : Math.round((moveEvent.clientX - currentRect.left) / scale)
 
-        if (currentPos < -30 || currentPos > CANVAS_SIZE + 30) {
-          setUserGuidelines((prev) => prev.filter((g) => g.id !== newId))
+        if (latestPos < 0 || latestPos > maxDim) {
+          if (isInserted) {
+            isInserted = false
+            setUserGuidelines((prev) => prev.filter((g) => g.id !== newId))
+            setDraggingGuidelineId(null)
+          }
         } else {
-          const clamped = Math.max(0, Math.min(CANVAS_SIZE, currentPos))
-          setUserGuidelines((prev) =>
-            prev.map((g) => (g.id === newId ? { ...g, position: clamped } : g))
-          )
+          if (!isInserted) {
+            isInserted = true
+            setUserGuidelines((prev) => [...prev, { id: newId, type, position: latestPos }])
+            setDraggingGuidelineId(newId)
+          } else {
+            setUserGuidelines((prev) =>
+              prev.map((g) => (g.id === newId ? { ...g, position: latestPos } : g))
+            )
+          }
         }
       }
 
       const handlePointerUp = () => {
         setDraggingGuidelineId(null)
+        if (latestPos < 0 || latestPos > maxDim) {
+          setUserGuidelines((prev) => prev.filter((g) => g.id !== newId))
+        }
         window.removeEventListener("pointermove", handlePointerMove)
         window.removeEventListener("pointerup", handlePointerUp)
+        window.removeEventListener("pointercancel", handlePointerUp)
       }
 
       window.addEventListener("pointermove", handlePointerMove)
       window.addEventListener("pointerup", handlePointerUp)
+      window.addEventListener("pointercancel", handlePointerUp)
     },
-    [scale],
+    [scale, canvasWidth, canvasHeight],
   )
 
   const handleDragGuideline = useCallback(
@@ -439,25 +535,33 @@ export function CanvasEditor({
       e.stopPropagation()
       const canvasEl = canvasRef.current
       if (!canvasEl) return
-      const rect = canvasEl.getBoundingClientRect()
+      const maxDim = type === "horizontal" ? canvasHeight : canvasWidth
 
+      let isPresent = true
       setDraggingGuidelineId(id)
 
       const handlePointerMove = (moveEvent: PointerEvent) => {
-        let newPos = 0
-        if (type === "horizontal") {
-          newPos = Math.round((moveEvent.clientY - rect.top) / scale)
-        } else {
-          newPos = Math.round((moveEvent.clientX - rect.left) / scale)
-        }
+        const currentRect = canvasEl.getBoundingClientRect()
+        const newPos =
+          type === "horizontal"
+            ? Math.round((moveEvent.clientY - currentRect.top) / scale)
+            : Math.round((moveEvent.clientX - currentRect.left) / scale)
 
-        if (newPos < -30 || newPos > CANVAS_SIZE + 30) {
-          setUserGuidelines((prev) => prev.filter((g) => g.id !== id))
+        if (newPos < -12 || newPos > maxDim + 12) {
+          if (isPresent) {
+            isPresent = false
+            setUserGuidelines((prev) => prev.filter((g) => g.id !== id))
+          }
         } else {
-          const clampedPos = Math.max(0, Math.min(CANVAS_SIZE, newPos))
-          setUserGuidelines((prev) =>
-            prev.map((g) => (g.id === id ? { ...g, position: clampedPos } : g))
-          )
+          const clampedPos = Math.max(0, Math.min(maxDim, newPos))
+          if (!isPresent) {
+            isPresent = true
+            setUserGuidelines((prev) => [...prev, { id, type, position: clampedPos }])
+          } else {
+            setUserGuidelines((prev) =>
+              prev.map((g) => (g.id === id ? { ...g, position: clampedPos } : g))
+            )
+          }
         }
       }
 
@@ -465,12 +569,14 @@ export function CanvasEditor({
         setDraggingGuidelineId(null)
         window.removeEventListener("pointermove", handlePointerMove)
         window.removeEventListener("pointerup", handlePointerUp)
+        window.removeEventListener("pointercancel", handlePointerUp)
       }
 
       window.addEventListener("pointermove", handlePointerMove)
       window.addEventListener("pointerup", handlePointerUp)
+      window.addEventListener("pointercancel", handlePointerUp)
     },
-    [scale],
+    [scale, canvasWidth, canvasHeight],
   )
 
   const [activeTool, setActiveTool] = useState<"select" | "rect-red" | "rect-green" | "rect-yellow" | "split" | "text" | "blur" | "export-area" | "copy-area">("select")
@@ -803,7 +909,7 @@ export function CanvasEditor({
       window.addEventListener("pointermove", handlePointerMove)
       window.addEventListener("pointerup", handlePointerUp)
     },
-    [activeTool, scale, layers, selectedId],
+    [activeTool, scale, layers, selectedId, addTextLayer, handleExportArea],
   )
 
   const undo = useCallback(() => {
@@ -1053,9 +1159,9 @@ export function CanvasEditor({
   function fitToView() {
     const vp = viewportRef.current
     if (!vp) return
-    const pad = 48
-    const fit = Math.min((vp.clientWidth - pad) / CANVAS_SIZE, (vp.clientHeight - pad) / CANVAS_SIZE)
-    setScale(Number(Math.max(MIN_SCALE, fit).toFixed(2)))
+    const pad = 64
+    const fit = Math.min((vp.clientWidth - pad) / canvasWidth, (vp.clientHeight - pad) / canvasHeight)
+    setScale(Number(Math.min(MAX_SCALE, Math.max(MIN_SCALE, fit)).toFixed(2)))
   }
 
   function onDrop(e: React.DragEvent) {
@@ -1071,9 +1177,131 @@ export function CanvasEditor({
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-3 py-2">
         <div className="flex items-center gap-2 shrink-0">
           <h1 className="text-sm font-semibold text-foreground">Image Board</h1>
-          <span className="hidden text-xs text-muted-foreground md:inline">
-            {CANVAS_SIZE} × {CANVAS_SIZE}
-          </span>
+          <div className="relative" ref={canvasSizePopoverRef}>
+            <button
+              type="button"
+              onClick={() => {
+                setDraftWidth(String(canvasWidth))
+                setDraftHeight(String(canvasHeight))
+                setIsCanvasSizeOpen((prev) => !prev)
+              }}
+              className={cn(
+                "flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1 text-xs font-mono font-medium text-foreground transition-colors hover:bg-accent cursor-pointer",
+                isCanvasSizeOpen && "bg-accent ring-1 ring-ring"
+              )}
+              title="Change Canvas Size (Width × Height)"
+              aria-label="Change Canvas Size"
+            >
+              <Scaling className="h-3.5 w-3.5 text-muted-foreground" />
+              <span>{canvasWidth} × {canvasHeight}</span>
+              <ChevronDown className={cn("h-3 w-3 text-muted-foreground transition-transform", isCanvasSizeOpen && "rotate-180")} />
+            </button>
+
+            {isCanvasSizeOpen && (
+              <div className="absolute top-full left-0 mt-1.5 z-50 w-72 max-h-[75vh] overflow-y-auto rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-xl">
+                <div className="mb-2.5 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-foreground">Canvas Size</span>
+                  <span className="text-[10px] font-mono text-muted-foreground">
+                    {MIN_CANVAS_SIZE}–{MAX_CANVAS_SIZE}px
+                  </span>
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    applyCanvasSize(Number(draftWidth), Number(draftHeight))
+                  }}
+                  className="mb-3 space-y-2"
+                >
+                  <div className="flex items-end gap-1.5">
+                    <label className="flex-1 space-y-1">
+                      <span className="text-[10px] font-mono uppercase text-muted-foreground">Width</span>
+                      <input
+                        type="number"
+                        min={MIN_CANVAS_SIZE}
+                        max={MAX_CANVAS_SIZE}
+                        value={draftWidth}
+                        onChange={(e) => setDraftWidth(e.target.value)}
+                        className="h-7 w-full rounded-md border border-border bg-background px-2 text-xs font-mono text-foreground outline-none focus:ring-1 focus:ring-ring"
+                      />
+                    </label>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
+                      onClick={() => {
+                        setDraftWidth(draftHeight)
+                        setDraftHeight(draftWidth)
+                      }}
+                      title="Swap Width & Height"
+                      aria-label="Swap Width and Height"
+                    >
+                      <ArrowLeftRight className="h-3.5 w-3.5" />
+                    </Button>
+                    <label className="flex-1 space-y-1">
+                      <span className="text-[10px] font-mono uppercase text-muted-foreground">Height</span>
+                      <input
+                        type="number"
+                        min={MIN_CANVAS_SIZE}
+                        max={MAX_CANVAS_SIZE}
+                        value={draftHeight}
+                        onChange={(e) => setDraftHeight(e.target.value)}
+                        className="h-7 w-full rounded-md border border-border bg-background px-2 text-xs font-mono text-foreground outline-none focus:ring-1 focus:ring-ring"
+                      />
+                    </label>
+                  </div>
+
+                  <Button type="submit" size="sm" className="h-7 w-full text-xs">
+                    Apply Size
+                  </Button>
+                </form>
+
+                <div className="border-t border-border pt-2.5">
+                  <div className="mb-1.5 text-[10px] font-mono uppercase text-muted-foreground">Presets</div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {CANVAS_SIZE_PRESETS.map((preset) => {
+                      const isActive = canvasWidth === preset.width && canvasHeight === preset.height
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => applyCanvasSize(preset.width, preset.height)}
+                          className={cn(
+                            "flex flex-col items-start rounded-md border px-2 py-1 text-left transition-colors cursor-pointer",
+                            isActive
+                              ? "border-selection bg-accent text-foreground"
+                              : "border-border/60 bg-background/60 text-muted-foreground hover:bg-accent hover:text-foreground"
+                          )}
+                        >
+                          <span className="text-[11px] font-medium text-foreground leading-tight">{preset.label}</span>
+                          <span className="text-[10px] font-mono text-muted-foreground">
+                            {preset.width} × {preset.height}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {userGuidelines.length > 0 && (
+                  <div className="mt-2.5 border-t border-border pt-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserGuidelines([])
+                        setIsCanvasSizeOpen(false)
+                        showToast("All guides cleared")
+                      }}
+                      className="w-full rounded-md py-1 text-center text-[11px] font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+                    >
+                      Clear All Guides ({userGuidelines.length})
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1">
@@ -1083,7 +1311,18 @@ export function CanvasEditor({
           <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => addTextLayer()} title="Add Text Layer (Click or placed at top-left)" aria-label="Add Text">
             <Type className="h-4 w-4" />
           </Button>
-          <Button variant="outline" size="icon" className="h-7 w-7" onClick={handleExportCanvas} title={`Export top-left ${exportWidth}×${exportHeight} area as PNG`} aria-label="Export PNG">
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-7 w-7"
+            onClick={handleExportCanvas}
+            title={
+              exportMode === "canvas"
+                ? `Export full canvas (${exportWidth}×${exportHeight}) as PNG`
+                : `Export top-left ${exportWidth}×${exportHeight} (${exportMode}) area as PNG`
+            }
+            aria-label="Export PNG"
+          >
             <Download className="h-4 w-4" />
           </Button>
           <div className="hidden items-center gap-1 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground lg:flex" title="Paste images with Ctrl/Cmd + V">
@@ -1269,25 +1508,34 @@ export function CanvasEditor({
             />
           </div>
 
-          {/* Aspect Ratio Switcher */}
-          <div className="flex items-center gap-0.5 rounded-md border border-border p-0.5" title="Canvas Aspect Ratio">
+          {/* Export Frame / Aspect Ratio Switcher */}
+          <div className="flex items-center gap-0.5 rounded-md border border-border p-0.5" title="Export Area Size">
             <Button
               variant="ghost"
               size="sm"
-              className={cn("h-7 px-1.5 text-xs font-semibold", aspectRatio === "16:9" ? "bg-accent text-foreground" : "text-muted-foreground")}
-              onClick={() => handleToggleAspectRatio("16:9")}
-              title="16:9 Landscape (1920×1080)"
+              className={cn("h-7 px-1.5 text-xs font-semibold", exportMode === "16:9" ? "bg-accent text-foreground" : "text-muted-foreground")}
+              onClick={() => handleToggleExportMode("16:9")}
+              title="16:9 Landscape Export (1920×1080)"
             >
               16:9
             </Button>
             <Button
               variant="ghost"
               size="sm"
-              className={cn("h-7 px-1.5 text-xs font-semibold", aspectRatio === "9:16" ? "bg-accent text-foreground" : "text-muted-foreground")}
-              onClick={() => handleToggleAspectRatio("9:16")}
-              title="9:16 Portrait (1080×1920)"
+              className={cn("h-7 px-1.5 text-xs font-semibold", exportMode === "9:16" ? "bg-accent text-foreground" : "text-muted-foreground")}
+              onClick={() => handleToggleExportMode("9:16")}
+              title="9:16 Portrait Export (1080×1920)"
             >
               9:16
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className={cn("h-7 px-1.5 text-xs font-semibold", exportMode === "canvas" ? "bg-accent text-foreground" : "text-muted-foreground")}
+              onClick={() => handleToggleExportMode("canvas")}
+              title={`Full Canvas Export (${canvasWidth}×${canvasHeight})`}
+            >
+              Full
             </Button>
           </div>
 
@@ -1668,8 +1916,13 @@ export function CanvasEditor({
           onDragLeave={() => setIsDragOver(false)}
           onDrop={onDrop}
         >
-          <div style={{ width: CANVAS_SIZE * scale + 24, height: CANVAS_SIZE * scale + 24, position: "relative" }}>
-            <CanvasRuler scale={scale} onStartDragGuideline={handleStartDragGuideline} />
+          <div style={{ width: canvasWidth * scale + 24, height: canvasHeight * scale + 24, position: "relative" }}>
+            <CanvasRuler
+              scale={scale}
+              canvasWidth={canvasWidth}
+              canvasHeight={canvasHeight}
+              onStartDragGuideline={handleStartDragGuideline}
+            />
             <div
               ref={canvasRef}
               className={cn(
@@ -1677,8 +1930,8 @@ export function CanvasEditor({
                 activeTool !== "select" ? "cursor-crosshair" : "cursor-default",
               )}
               style={{
-                width: CANVAS_SIZE,
-                height: CANVAS_SIZE,
+                width: canvasWidth,
+                height: canvasHeight,
                 transform: `scale(${scale})`,
                 backgroundColor: bgColor,
               }}
@@ -1691,6 +1944,8 @@ export function CanvasEditor({
                     layer={layer}
                     selected={selectedIds.includes(layer.id)}
                     scale={scale}
+                    canvasWidth={canvasWidth}
+                    canvasHeight={canvasHeight}
                     others={layers.filter((l) => l.id !== layer.id)}
                     allLayers={layers}
                     selectedIds={selectedIds}
@@ -1705,47 +1960,66 @@ export function CanvasEditor({
                 ))}
               </div>
 
-              {/* Active Export Frame Overlay */}
-              <div
-                className="pointer-events-none absolute top-0 left-0 border-2 border-dashed border-cyan-500/35 z-30"
-                style={{
-                  width: exportWidth,
-                  height: exportHeight,
-                }}
-              >
-                <span className="absolute bottom-1 right-2 rounded bg-slate-900/80 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-cyan-300 shadow-sm border border-cyan-500/30 select-none">
-                  {exportWidth} × {exportHeight} ({aspectRatio})
-                </span>
-              </div>
-
               {/* User Created Figma Guidelines */}
-              {userGuidelines.map((g) => (
-                <div
-                  key={g.id}
-                  className={cn(
-                    "absolute z-40 touch-none select-none group",
-                    g.type === "horizontal"
-                      ? "left-0 w-full cursor-ns-resize border-t-2 border-dashed border-cyan-400 hover:border-cyan-300"
-                      : "top-0 h-full cursor-ew-resize border-l-2 border-dashed border-cyan-400 hover:border-cyan-300"
-                  )}
-                  style={
-                    g.type === "horizontal"
-                      ? { top: g.position, height: 0 }
-                      : { left: g.position, width: 0 }
-                  }
-                  onPointerDown={(e) => handleDragGuideline(g.id, g.type, e)}
-                >
+              {userGuidelines.map((g) => {
+                const hitSize = Math.max(8, Math.round(10 / scale))
+                const lineThickness = Math.max(1, 1.5 / scale)
+                return (
                   <div
+                    key={g.id}
                     className={cn(
-                      "absolute bg-slate-900/90 text-cyan-300 border border-cyan-400/50 text-xs sm:text-sm font-mono font-bold px-2.5 py-1 rounded-md shadow-xl pointer-events-none whitespace-nowrap transition-opacity backdrop-blur-sm",
-                      draggingGuidelineId === g.id ? "opacity-100 scale-105 z-50 ring-2 ring-cyan-400" : "opacity-0 group-hover:opacity-100",
-                      g.type === "horizontal" ? "left-6 -top-9" : "top-6 left-3"
+                      "absolute z-40 touch-none select-none group flex items-center justify-center",
+                      activeTool !== "select" && "pointer-events-none",
+                      g.type === "horizontal"
+                        ? "left-0 w-full cursor-ns-resize"
+                        : "top-0 h-full cursor-ew-resize"
                     )}
+                    style={
+                      g.type === "horizontal"
+                        ? { top: g.position - hitSize / 2, height: hitSize }
+                        : { left: g.position - hitSize / 2, width: hitSize }
+                    }
+                    onPointerDown={(e) => handleDragGuideline(g.id, g.type, e)}
                   >
-                    {g.type === "horizontal" ? `Y: ${g.position}px` : `X: ${g.position}px`}
+                    <div
+                      className={cn(
+                        "pointer-events-none transition-colors",
+                        g.type === "horizontal"
+                          ? "w-full border-t border-dashed border-cyan-400 group-hover:border-cyan-300"
+                          : "h-full border-l border-dashed border-cyan-400 group-hover:border-cyan-300"
+                      )}
+                      style={
+                        g.type === "horizontal"
+                          ? { borderTopWidth: lineThickness }
+                          : { borderLeftWidth: lineThickness }
+                      }
+                    />
+                    <div
+                      className={cn(
+                        "absolute bg-slate-900/95 text-cyan-300 border border-cyan-400/50 text-xs font-mono font-bold px-2 py-0.5 rounded-md shadow-lg pointer-events-none whitespace-nowrap transition-opacity",
+                        draggingGuidelineId === g.id ? "opacity-100 z-50 ring-2 ring-cyan-400" : "opacity-0 group-hover:opacity-100"
+                      )}
+                      style={
+                        g.type === "horizontal"
+                          ? {
+                              left: 16 / scale,
+                              top: 0,
+                              transform: `translateY(-100%) scale(${1 / scale})`,
+                              transformOrigin: "bottom left",
+                            }
+                          : {
+                              top: 16 / scale,
+                              left: hitSize,
+                              transform: `scale(${1 / scale})`,
+                              transformOrigin: "top left",
+                            }
+                      }
+                    >
+                      {g.type === "horizontal" ? `Y: ${g.position}px` : `X: ${g.position}px`}
+                    </div>
                   </div>
-                </div>
-              ))}
+                )
+              })}
 
               {/* Drawing Rectangle Preview */}
               <div
@@ -1763,14 +2037,14 @@ export function CanvasEditor({
                 <div
                   key={`gx-${i}`}
                   className="pointer-events-none absolute top-0 bg-selection"
-                  style={{ left: gx, width: 1 / scale, height: CANVAS_SIZE }}
+                  style={{ left: gx, width: 1 / scale, height: canvasHeight }}
                 />
               ))}
               {guides.y.map((gy, i) => (
                 <div
                   key={`gy-${i}`}
                   className="pointer-events-none absolute left-0 bg-selection"
-                  style={{ top: gy, height: 1 / scale, width: CANVAS_SIZE }}
+                  style={{ top: gy, height: 1 / scale, width: canvasWidth }}
                 />
               ))}
             </div>

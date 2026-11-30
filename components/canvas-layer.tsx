@@ -3,13 +3,15 @@
 import type React from "react"
 import { useRef } from "react"
 import { RotateCw } from "lucide-react"
-import { CANVAS_SIZE, type Layer } from "@/lib/editor-types"
+import { DEFAULT_CANVAS_HEIGHT, DEFAULT_CANVAS_WIDTH, type Layer } from "@/lib/editor-types"
 import { cn } from "@/lib/utils"
 
 interface CanvasLayerProps {
   layer: Layer
   selected: boolean
   scale: number
+  canvasWidth?: number
+  canvasHeight?: number
   others: Layer[]
   allLayers?: Layer[]
   selectedIds?: string[]
@@ -31,6 +33,8 @@ export function CanvasLayer({
   layer,
   selected,
   scale,
+  canvasWidth = DEFAULT_CANVAS_WIDTH,
+  canvasHeight = DEFAULT_CANVAS_HEIGHT,
   others,
   allLayers = [],
   selectedIds = [],
@@ -65,8 +69,8 @@ export function CanvasLayer({
   if (!layer.visible) return null
 
   function buildTargets() {
-    const xs = [0, CANVAS_SIZE / 2, CANVAS_SIZE]
-    const ys = [0, CANVAS_SIZE / 2, CANVAS_SIZE]
+    const xs = [0, canvasWidth / 2, canvasWidth]
+    const ys = [0, canvasHeight / 2, canvasHeight]
     for (const g of userGuidelines) {
       if (g.type === "vertical") xs.push(g.position)
       else if (g.type === "horizontal") ys.push(g.position)
@@ -142,6 +146,7 @@ export function CanvasLayer({
     }
     window.addEventListener("pointermove", handlePointerMove)
     window.addEventListener("pointerup", handlePointerUp)
+    window.addEventListener("pointercancel", handlePointerUp)
   }
 
   function handlePointerMove(e: PointerEvent) {
@@ -251,6 +256,7 @@ export function CanvasLayer({
     onGuides({ x: [], y: [] })
     window.removeEventListener("pointermove", handlePointerMove)
     window.removeEventListener("pointerup", handlePointerUp)
+    window.removeEventListener("pointercancel", handlePointerUp)
     if (wasMoved) {
       onDragEnd?.()
     }
